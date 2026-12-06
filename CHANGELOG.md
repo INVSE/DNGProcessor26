@@ -52,6 +52,14 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
   default value of **Deep-shadow colour** (1.0 vs 0.8 vs 0.5) is an open decision. EXIF caveat: the dark
   frame is ISO 1000 / 1/60 s against the night frame's ISO 640 / 0.1 s, so it is treated as a pedestal
   measurement, not a dark-current model.
+- **The pedestal is not a fixed device property.** A second dark frame with the night frame's exact
+  exposure (ISO 640, 0.1 s) gives a frame mean of 2.01 DN against 3.85 DN for the first one, with
+  R - G1 and B - G1 changing from -0.04 to -0.17 DN and G2 - G1 from +0.44 to +0.24 DN. What *is*
+  stable is the relative ratio: G1/G2 = 0.8947 and 0.8961 (0.16 % apart) across the two frames. A
+  shipped table of absolute offsets would therefore be wrong by ~2 DN on the next capture; the offset
+  has to be measured per session (in-app capture) or estimated per frame from optically black pixels.
+  With the matched offsets the night frame measures dE16 1.41, cast +0.79 / -0.81, LF chroma 0.87 and
+  clip 4.40 %, against 2.92 / +1.28 -3.02 / 3.21 / 2.61 % uncorrected.
 - Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
   and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
   the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
