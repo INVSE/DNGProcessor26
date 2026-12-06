@@ -60,6 +60,17 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
   has to be measured per session (in-app capture) or estimated per frame from optically black pixels.
   With the matched offsets the night frame measures dE16 1.41, cast +0.79 / -0.81, LF chroma 0.87 and
   clip 4.40 %, against 2.92 / +1.28 -3.02 / 3.21 / 2.61 % uncorrected.
+- **The offset cannot be read from the frame.** `ActiveArea` declares the whole 4288x3216 array active, and
+  the 8-px crop margins carry scene light (on the day frame the top strip is 1.7x the core mean), so there
+  are no optically-black pixels to sample. A fixed calibration table is also ruled out by the frame-to-frame
+  drift above, which leaves per-session capture (or an estimate from near-black scene pixels) as the only
+  sourcing that matches the data.
+- **The correction competes with the tone curve for the black floor.** With the pedestal subtracted, the
+  night clip falls monotonically as the shadow-tone strength is reduced: 4.40 % at 0.41, 3.58 % at 0.25,
+  3.02 % at 0.10 and 2.73 % at 0 - i.e. the reference clip is reachable only by switching the curve off,
+  and even then b* stays at -0.88. Day and ISO 64 colour error roughly double under the same correction
+  (dE16 0.54 -> 1.27 and 0.18 -> 1.01), because the offsets belong to one frame. The correction is
+  therefore measured but not shippable, and the default remains "Deep-shadow colour 0.5 without it".
 - Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
   and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
   the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
