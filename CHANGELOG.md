@@ -56,6 +56,14 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 - Free estimation from the crop margins is refuted: `ActiveArea` covers the whole 4288x3216 array and the
   8-px margins carry scene light (day frame: top strip 1.7x the core), with the dark-frame margins sitting
   0.2-0.5 DN *above* the core rather than at zero.
+- **Rectification inflates the measured pedestal.** Roughly half the dark-frame samples sit at exactly
+  0 (zero fraction 48-59 %), and a rectified Gaussian would give mean/sigma = 0.399 against the measured
+  0.60-0.70, so about 40 % of each channel mean is clipping rather than offset. The true offsets are
+  +1.56-1.82 DN (first frame) and +0.64-0.84 DN (second), and G2 carries both the largest offset and the
+  largest sigma (10-15 % above G1) - the green imbalance is offset *and* noise, not one of them. The applied
+  correction results above stand; what changes is the estimator: a per-channel black point must be fitted
+  from the histogram (percentile), not read as the mean, which is exactly what the disabled noise-fit
+  helper attempts.
 - **Shipping status: not shipped.** `pref_nr_shadow_sat = 0.5` remains the mitigation (night cast
   +0.67 / -1.86, clip 3.95 %, dE16 1.85). The pedestal correction is a documented future feature that needs
   per-frame sourcing - in-app dark capture, or a per-frame statistical estimator from near-black scene
