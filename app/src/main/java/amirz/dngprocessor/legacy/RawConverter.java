@@ -164,6 +164,10 @@ public class RawConverter implements AutoCloseable {
 
         outWidth = argbOutput.getWidth();
         outHeight = argbOutput.getHeight();
+        // Render straight into the output bitmap. The export path always
+        // allocates the crop size, so scale is 1 and the filtered path stays a
+        // no-op; a caller that passes a smaller bitmap (the preview does not)
+        // would get the tent resample through setRenderSize().
         renderWidth = outWidth;
         renderHeight = outHeight;
         mDefaultOut = argbOutput;
