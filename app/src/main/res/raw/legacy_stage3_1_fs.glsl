@@ -561,17 +561,7 @@ vec3 colorGrade(vec3 c) {
 
 #include film
 
-void main() {
-    ivec2 xy;
-    if (renderScale.x == 1.f && renderScale.y == 1.f) {
-        // Keep the export on the exact integer path used before previews existed.
-        xy = ivec2(gl_FragCoord.xy) + outOffset;
-        xy.y += yOffset;
-    } else {
-        vec2 frag = gl_FragCoord.xy + vec2(0.f, float(yOffset));
-        xy = ivec2(frag * renderScale) + outOffset;
-    }
-
+vec3 renderPixel(ivec2 xy) {
     // Sharpen and denoise value
     vec3 intermediate = processPatch(xy);
 
@@ -617,4 +607,28 @@ void main() {
     }
 #endif
     color = vec4(encoded, 1.f);
+    return encoded;
+}
+
+ivec2 clampCoord(vec2 p) {
+    return ivec2(clamp(floor(p), vec2(2.f),
+            vec2(float(intermediateWidth - 3), float(intermediateHeight - 3))));
+}
+
+void main() {
+    if (renderScale.x <= 1.01f && renderScale.y <= 1.01f) {
+        ivec2 xy = ivec2(gl_FragCoord.xy) + outOffset;
+        xy.y += yOffset;
+        color = vec4(renderPixel(xy), 1.f);
+    } else {
+        vec2 frag = gl_FragCoord.xy + vec2(0.f, float(yOffset));
+        vec2 base = frag * renderScale + vec2(outOffset);
+        vec2 step = renderScale * 0.5f;
+        vec3 sum = renderPixel(clampCoord(base + vec2(-step.x, -step.y)));
+        sum += renderPixel(clampCoord(base + vec2(step.x, -step.y)));
+        sum += renderPixel(clampCoord(base + vec2(-step.x, step.y)));
+        sum += renderPixel(clampCoord(base + vec2(step.x, step.y)));
+        color = vec4(sum * 0.25f, 1.f);
+    }
+}
 }

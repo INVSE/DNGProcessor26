@@ -32,6 +32,15 @@ public class GLCore extends GLCoreBase {
      * this to reuse one GL pipeline for repeated look previews.
      */
     public void intermediateToOutput(Bitmap out) {
+        intermediateToOutput(out, false);
+    }
+
+    /**
+     * Renders the cached intermediate into {@code out}. With {@code filtered}
+     * the caller has already run the horizontal tent pass; this method only
+     * runs the vertical pass per block and reads the pixels back.
+     */
+    public void intermediateToOutput(Bitmap out, boolean filtered) {
         if (out.getWidth() != mOutWidth || out.getHeight() != mOutHeight) {
             throw new IllegalArgumentException("Output bitmap is "
                     + out.getWidth() + "x" + out.getHeight() + ", expected "
@@ -49,7 +58,11 @@ public class GLCore extends GLCoreBase {
         while (divider.nextBlock(row)) {
             int y = row[0];
             int height = row[1];
-            program.intermediateToOutput(mOutWidth, y, height);
+            if (filtered) {
+                program.filteredOutputBlock(mOutWidth, y, height);
+            } else {
+                program.intermediateToOutput(mOutWidth, y, height);
+            }
             mBlockBuffer.clear();
             glReadPixels(0, 0, mOutWidth, height, GL_RGBA, GL_UNSIGNED_BYTE, mBlockBuffer);
             if (height < BLOCK_HEIGHT) {

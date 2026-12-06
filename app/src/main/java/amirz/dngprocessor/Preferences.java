@@ -17,6 +17,7 @@ import android.text.TextUtils;
 import amirz.dngprocessor.params.Base;
 import amirz.dngprocessor.params.EditSettings;
 import amirz.dngprocessor.params.Punch;
+import amirz.dngprocessor.legacy.GreenBalance;
 import amirz.dngprocessor.scheduler.DngParseService;
 import amirz.dngprocessor.util.LocaleHelper;
 import amirz.dngprocessor.util.NotifHandler;
@@ -139,6 +140,13 @@ public class Preferences extends GlobalPreferences {
     /** Stored as text, like the other numeric knobs. */
     public final FloatRef shadowSatGain =
             new FloatRef(R.string.pref_nr_shadow_sat, R.string.pref_nr_shadow_sat_default_text);
+    public final StringRef greenBalanceMode =
+            new StringRef(R.string.pref_green_balance_mode,
+                    R.string.pref_green_balance_mode_default);
+
+    public final StringRef resizeMode =
+            new StringRef(R.string.pref_resize_mode,
+                    R.string.pref_resize_mode_default);
 
     public final BooleanRef lce =
             new BooleanRef(R.string.pref_lce,
@@ -341,6 +349,8 @@ public class Preferences extends GlobalPreferences {
         settings.nrKc = clampNr(pref.nrKc.get());
         settings.nrKy = clampNr(pref.nrKy.get());
         settings.shadowSatGain = clampGain(pref.shadowSatGain.get());
+        settings.greenBalanceMode = greenBalanceMode(pref.greenBalanceMode.get());
+        settings.resizeFiltered = !"legacy".equals(pref.resizeMode.get());
         settings.wheelHue[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowHue.get();
         settings.wheelSat[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowSat.get();
         settings.wheelLum[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowLum.get();
@@ -370,6 +380,16 @@ public class Preferences extends GlobalPreferences {
             return 0.5f;
         }
         return Math.min(value, 5f);
+    }
+
+    private static int greenBalanceMode(String value) {
+        if ("off".equals(value)) {
+            return GreenBalance.MODE_OFF;
+        }
+        if ("on".equals(value)) {
+            return GreenBalance.MODE_ON;
+        }
+        return GreenBalance.MODE_AUTO;
     }
 
     private static int readBase(Preferences pref) {

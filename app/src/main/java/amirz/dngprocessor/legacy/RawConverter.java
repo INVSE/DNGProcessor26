@@ -284,6 +284,31 @@ public class RawConverter implements AutoCloseable {
         multiply(sXYZtoSRGB, sProPhotoToXYZ, /*out*/proPhotoToSRGB);
         if (DEBUG) Log.d(TAG, "proPhotoToSRGB xform used: " + Arrays.toString(proPhotoToSRGB));
 
+        // The G1/G2 estimate reads the same raw array that stage 1.1 samples,
+        // after any DNG opcode GainMap has been applied in place. A device
+        // profile gain map is applied in the shader instead, so auto stays off
+        // there to avoid correcting twice.
+        GreenBalance.Result greenBalance = null;
+        int greenMode = process.greenBalanceMode;
+        if (greenMode != GreenBalance.MODE_OFF) {
+            boolean force = greenMode == GreenBalance.MODE_ON;
+            if (!force && sensor.gainMap != null) {
+                Log.d(TAG, "Green balance off: device gain map is applied after the estimate");
+            } else {
+                long started = System.nanoTime();
+                greenBalance = GreenBalance.estimate(rawImageInput, sensor.inputWidth,
+                        sensor.inputHeight, sensor.cfa, sensor.blackLevelPattern,
+                        sensor.whiteLevel, sensor.noiseProfile[2], sensor.noiseProfile[3],
+                        force);
+                Log.d(TAG, "Green balance " + GreenBalance.reasonName(greenBalance.reason)
+                        + " apply=" + greenBalance.apply
+                        + " strength=" + greenBalance.strength
+                        + " imbalance=" + greenBalance.imbalance
+                        + " coverage=" + greenBalance.coverage
+                        + " in " + ((System.nanoTime() - started) / 1_000_000) + " ms");
+            }
+        }
+
         // Write the variables first
         core = new GLCore(argbOutput);
         square = (GLProgram) core.getProgram();
@@ -291,6 +316,7 @@ public class RawConverter implements AutoCloseable {
         square.setIn(rawImageInput, sensor.inputWidth, sensor.inputHeight, sensor.cfa);
         square.setGainMap(sensor.gainMap, sensor.gainMapSize);
         square.setBlackWhiteLevel(sensor.blackLevelPattern, sensor.whiteLevel);
+        square.setGreenBalance(greenBalance);
         square.sensorPreProcess(sensor.hotPixels, sensor.hotPixelsSize);
         square.greenDemosaic();
         if (process.nrMode > 0 && noiseProfileUsed != null && noiseProfileUsed.length >= 6) {
@@ -380,9 +406,11 @@ public class RawConverter implements AutoCloseable {
         this.process = process;
         float scaleX = renderWidth / (float) out.getWidth();
         float scaleY = renderHeight / (float) out.getHeight();
+        boolean filtered = process.resizeFiltered
+                && (Math.abs(scaleX - 1f) >= 0.001f || Math.abs(scaleY - 1f) >= 0.001f);
 
-        square.prepareForOutput(process.histFactor, process.satLimit, scaleX, scaleY,
-                process.nrMode);
+        square.prepareForOutput(process.histFactor, process.satLimit,
+                filtered ? 1f : scaleX, filtered ? 1f : scaleY, process.nrMode);
         float[] noiseProfile = sensor.noiseProfile;
         boolean hasNoiseProfile = noiseProfile != null && noiseProfile.length >= 4;
         square.setf("noiseProfile",
@@ -418,7 +446,14 @@ public class RawConverter implements AutoCloseable {
         square.setColorWheels(process.wheelHue, process.wheelSat, process.wheelLum);
         square.setOutOffset(sensor.outputOffsetX, sensor.outputOffsetY);
 
-        core.intermediateToOutput(out);
+        if (filtered) {
+            square.beginFilteredOutput(renderWidth, renderHeight,
+                    out.getWidth(), out.getHeight());
+            core.intermediateToOutput(out, true);
+            square.endFilteredOutput();
+        } else {
+            core.intermediateToOutput(out);
+        }
     }
 
     @Override

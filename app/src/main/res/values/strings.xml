@@ -43,6 +43,15 @@
     <string name="pref_nr_shadow_sat_desc">Chroma gain below L* 3, fading to none by L* 10. Lower values calm colour mottle in near-black areas; 1.0 keeps the signal untouched.</string>
     <string name="pref_nr_enhanced_title">Enhanced noise reduction (experimental)</string>
     <string name="pref_nr_enhanced_desc">Uses soft weights and linear-light averaging; changes the reference output</string>
+    <string name="pref_green_balance_title">Green channel balance</string>
+    <string name="pref_green_balance_desc">Auto measures the G1/G2 imbalance per file and corrects only when it is real; Off keeps the v5 reference path.</string>
+    <string name="green_balance_auto">Auto</string>
+    <string name="green_balance_off">Off</string>
+    <string name="green_balance_on">On (debug)</string>
+    <string name="pref_resize_title">Preview resampling</string>
+    <string name="pref_resize_desc">Filtered uses a separable tent kernel; legacy keeps the old point-sampled path.</string>
+    <string name="resize_filtered">Filtered</string>
+    <string name="resize_legacy">Legacy</string>
     <string name="pref_lce_title">Local contrast enhancement</string>
     <string name="pref_lce_desc">Sharpens details for a crunchier look</string>
     <string name="pref_forward_matrix_title">Forward matrix</string>

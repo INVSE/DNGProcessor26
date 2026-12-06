@@ -44,6 +44,15 @@
     <string name="pref_nr_shadow_sat_desc">Усиление цветности ниже L* 3, плавно до нуля к L* 10. Меньшие значения успокаивают цветные пятна в почти чёрных областях; 1.0 не трогает сигнал.</string>
     <string name="pref_nr_enhanced_title">Улучшенное шумоподавление (эксперимент)</string>
     <string name="pref_nr_enhanced_desc">Мягкие веса и усреднение в линейном свете; меняет эталонный вывод</string>
+    <string name="pref_green_balance_title">Баланс зелёных G1/G2</string>
+    <string name="pref_green_balance_desc">Auto измеряет дисбаланс G1/G2 по каждому файлу и правит только когда он реальный; Off оставляет эталонный путь v5.</string>
+    <string name="green_balance_auto">Auto</string>
+    <string name="green_balance_off">Выкл.</string>
+    <string name="green_balance_on">Вкл. (отладка)</string>
+    <string name="pref_resize_title">Ресайз превью</string>
+    <string name="pref_resize_desc">Filtered использует раздельное tent-ядро; legacy оставляет старую точечную выборку.</string>
+    <string name="resize_filtered">Filtered</string>
+    <string name="resize_legacy">Legacy</string>
     <string name="pref_lce_title">Локальный контраст</string>
     <string name="pref_lce_desc">Подчёркивает детали, делает изображение контрастнее</string>
     <string name="pref_forward_matrix_title">Прямая матрица</string>

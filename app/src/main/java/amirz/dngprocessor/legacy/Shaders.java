@@ -25,8 +25,10 @@ public class Shaders {
     // Demosaiced
     public static String FS_ANALYSIS;
     public static String FS_BLUR;
-    public static String FS_OUTPUT_V5;
+    public static String FS_OUTPUT;
+    /** Same stage-3 source, compiled with PIPE_ENH. */
     public static String FS_OUTPUT_ENH;
+    public static String FS_RESAMPLE;
 
     public static void load(Context context) {
         Resources res = context.getResources();
@@ -40,6 +42,7 @@ public class Shaders {
         FS_RATIO_BILATERAL = readRaw(res, R.raw.legacy_stage1_2c_fs);
         FS_ANALYSIS = readRaw(res, R.raw.legacy_stage2_1_fs);
         FS_BLUR = readRaw(res, R.raw.legacy_stage2_2_fs);
+        FS_RESAMPLE = readRaw(res, R.raw.legacy_resample_fs);
         String fsOutput = readRaw(res, R.raw.legacy_stage3_1_fs);
 
         // The legacy shader loader has no general import map. Expand the one
@@ -52,7 +55,7 @@ public class Shaders {
         // The v5 and enhanced NR paths compile from the same source. The v5
         // build keeps the original arithmetic and precision bit for bit; the
         // enhanced build may use highp and its own code paths.
-        FS_OUTPUT_V5 = injectDefine(fsOutput, "PIPE_V5");
+        FS_OUTPUT = injectDefine(fsOutput, "PIPE_V5");
         FS_OUTPUT_ENH = injectDefine(fsOutput, "PIPE_ENH");
     }
 

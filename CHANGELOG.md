@@ -85,6 +85,8 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 - A rejected DNG now reports why: parser failures use a dedicated toast instead of the generic
   "Could not load", and LinearRaw files say that the renderer is CFA only.
+- Fresh installs now default to Natural with noise reduction and the forward matrix on; local
+  contrast, the gain map and film emulation stay off.
 
 ### Fixed
 
@@ -107,6 +109,19 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ### Added
 
+- **G1/G2 green balance with an Auto mode.** Some sensors do not give the two green sites the same
+  response; the v5 demosaic treats them as equal and leaves a 2-pixel crosshatch. Per file, the
+  estimator accumulates locally flat Gr sites, derives flatness from the `NoiseProfile` instead of
+  a fixed percentage, and builds a 32x24 map of `d = (a - 1) * 16`. Stage 1.1 applies `a` to Gr and
+  `1/a` to Gb. Auto is the default and applies only above a measured imbalance; Off keeps the v5
+  output byte-identical, and On forces full strength for debugging. On a synthetic flat field the
+  2-row stripe metric fell from 7.39 to 0.00, and a balanced frame stays bit-identical with Auto and
+  Off. Controls: **Settings → Pipeline → Green channel balance**.
+- **Filtered preview resampling.** When the preview renders below the intermediate resolution, the
+  output now goes through a full-size tone-map pass and two separable tent passes (X, then Y) on
+  display-referred sRGB instead of point or box sampling. The kernel half-width is
+  `max(scale, 1)` source pixels. **Settings → Pipeline → Preview resampling** can switch back to
+  the legacy path; the full-size export is 1:1 and unchanged.
 - **Channel mixer.** A linear-light 3x3 mix runs before the saturation map and exposes
   **Aerochrome**, **IR color** and **IR B&W** presets for the darkroom and background conversions.
   Aerochrome turns foliage red and the sky cyan; the infrared presets approximate a B&W IR filter

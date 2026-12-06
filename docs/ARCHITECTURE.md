@@ -60,13 +60,21 @@ Standard CFA DNGs are rendered by the embedded upstream v5 code under `legacy/`.
 of the v5 `gl` package, `math/Histogram`, and the six `stage1_1` … `stage3_1` shaders, with the v5
 Natural preset. The path is:
 
-1. **PreProcess** — black/white normalisation and hot-pixel handling.
-2. **GreenDemosaic** — directional green interpolation.
+1. **PreProcess** — hot-pixel handling, black/white normalisation, optional G1/G2 balance.
+   `legacy/GreenBalance` runs on the CPU before the pass: it accumulates flat Gr sites, derives the
+   flatness limit from the green `NoiseProfile` (`range < 5σ`, gradient `< 3σ`), and turns a
+   32x24 grid of `ln(Gr/Gb)` into `d = (a - 1) * 16` with `a = r^(-0.5 * strength)`. The map is an
+   `GL_R16F` texture; the shader multiplies Gr by `a` and Gb by `1/a`, which preserves the mean
+   green. Auto is the default and applies only when the median imbalance is 0.004–0.15 and the two
+   sample halves agree; Off skips the estimator and keeps the v5 output byte-identical.
+2. **GreenDemosaic** — directional green interpolation over the corrected raw values.
 3. **ToIntermediate** — red/blue reconstruction, white balance, sensor RGB → XYZ → xyY.
 4. **Analysis** — low-resolution histogram and sigma.
 5. **Blur** — single luminance blur for the legacy LCE uniform (off in every look).
 6. **Output** — optional linear-light channel mix, hue saturation map, sRGB gamma, v5 tone map,
-   optional film emulation, optional color grade.
+   optional film emulation, optional color grade. When the output is scaled, the filtered path
+   renders the tone-mapped image at full size and applies a separable tent resample (X then Y) on
+   display-referred sRGB; the legacy switch keeps the previous point/box path.
 
 It has no exposure fusion, AHE or gain-map texture stage. Its output is pixel-identical to the official
 v5 APK for the same DNG and device when film emulation is off. `legacy/Shaders` expands the shared
@@ -114,6 +122,9 @@ jobs: per-hue saturation trim and a final display-referred grade.
 HP5, Aerochrome, IR B&W and Teal & Orange. Applying a look writes every user-facing field. The UI
 finds the active look by comparing the current `EditSettings` with the snapshots, so editing any
 control simply produces Custom; there is no stored "selected preset" that can drift from the values.
+Aerochrome is a diagnostic false-colour look, not a neutral profile: its channel mix maps `R' = G`,
+so a red object becomes green and a blue sky becomes magenta. That colour shift is the selected
+look; **Natural** with the same matrices is the neutral reference.
 
 ## Darkroom preview
 
@@ -125,11 +136,12 @@ preview bitmap. The saturation and histogram textures are reused/deleted between
 slider drag does not leak GPU textures.
 
 The output shader has a `renderScale` uniform. Export passes `1,1` and keeps the original integer
-`gl_FragCoord + outOffset` path; the preview passes `cropSize / previewSize` and samples the cached
-intermediate at screen resolution. The preview is therefore a look preview: per-pixel tone,
-saturation and film color are representative, but grain-level denoise and sharpening are sampled at
-reduced resolution. Export remains full-resolution and is pixel-identical to the pre-preview build
-on the same DNG.
+`gl_FragCoord + outOffset` path. The preview passes `cropSize / previewSize`; with the default
+filtered setting `RawConverter` renders the tone-mapped image at full size into an RGBA8 FBO, then
+runs a separable tent resample (X into a `previewWidth x cropHeight` buffer, Y into the block FBO).
+The legacy switch keeps the previous point/box path. The preview is therefore a look preview, but
+the resample no longer aliases the residual 2-pixel green pattern into a coarse grid. Export remains
+full-resolution and is pixel-identical to the pre-preview build on the same DNG.
 
 `DngParser.extractPreview()` copies the IFD0 YCbCr JPEG preview out of the file before the SubIFD
 merge drops the preview layout; `PreviewSession` decodes it with `BitmapFactory`, scales it to the

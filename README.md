@@ -78,6 +78,12 @@ JPEG · quality 95           EXIF copied, atomic rename
 Film emulation is optional and runs after the v5 tone map, on display-referred sRGB: Portra 400,
 Velvia 50, HP5 Plus. Off by default. An optional filename tag appends the stock, e.g. `_Portra400`.
 
+An optional **G1/G2 balance** stage (Settings → Pipeline) equalises the two green sites on sensors
+whose halves differ. **Auto** is the default: it measures the per-file imbalance from flat areas and
+calls the `NoiseProfile` noise model before applying anything, so a balanced sensor stays
+pixel-identical to v5; **Off** forces that reference path. A built-in 32x24 map keeps the correction
+smooth across the frame.
+
 ## Darkroom
 
 The app opens into a darkroom rather than a settings list. Pick one or more DNGs — or open one from a
@@ -117,7 +123,8 @@ Output folder, EXIF-affecting options and **Delete original** live in the overfl
 **Delete original** asks for confirmation first.
 
 Fresh installs start with background processing, the `_DNGP` suffix and durable writes on; **Delete
-original** off; Natural mode, noise reduction on and local contrast off.
+original** off; Natural mode, noise reduction and the forward matrix on; local contrast, the gain map
+and film emulation off.
 
 ## DNG support
 

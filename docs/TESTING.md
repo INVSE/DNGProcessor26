@@ -29,12 +29,15 @@ Covered:
 - `parser/RawLevelsTest` — `BlackLevel` expansion for `BlackLevelRepeatDim`, crop resolution, and the
   `AsShotWhiteXY` neutral.
 - `params/ProcessParamsTest` — neutral defaults and the film-profile ids shared with the shader.
+- `legacy/GreenBalanceTest` — the `pxType` table for all four Bayer layouts, GBRG/RGGB imbalance
+  detection with the expected `d` map, a balanced sensor returning `SMALL`, rejection of a
+  non-Bayer CFA and of texture-only frames, and forced mode on a sub-threshold imbalance.
 - `parser/LosslessJpegTest` — SOF3 lossless JPEG decoding: 8/12/16-bit samples, predictors 1–7, byte
   stuffing, point transforms, restart markers inside rows and on row boundaries, interleaved
   multi-component scans, `SSSS = 16`, 12-bit edge values, truncated/invalid streams. Includes a real
   256x256 tile from a Pixel 4a `Compression = 7` DNG (see `THIRD_PARTY.md`).
 
-`./gradlew testDebugUnitTest` currently runs 95 tests.
+`./gradlew testDebugUnitTest` currently runs 118 tests.
 
 ## Device instrumentation tests
 
@@ -120,8 +123,8 @@ Use a hardware-accelerated emulator or a physical device. The preview thread log
 the `PreviewSession` tag.
 
 On a clean install, Settings should show background processing on, **Delete original** off, the
-`_DNGP` suffix on and durable writes on; the darkroom should show Natural, noise reduction on and
-local contrast off.
+`_DNGP` suffix on, durable writes on, the forward matrix on and the gain map off; the darkroom should
+show Natural, noise reduction on and local contrast off.
 
 1. Install and open a DNG:
 

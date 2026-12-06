@@ -11,6 +11,7 @@ import static javax.microedition.khronos.opengles.GL10.GL_TEXTURE_MIN_FILTER;
 public class GLTex {
     public enum Format {
         Float16,
+        Byte8,
         UInt16
     }
 
@@ -18,6 +19,7 @@ public class GLTex {
     private final int mChannels;
     private final Format mFormat;
     private final int mTexId;
+    private int mFbo = -1;
 
     public GLTex(int w, int h, int channels, Format format, Buffer pixels) {
         this(w, h, channels, format, pixels, GL_NEAREST);
@@ -59,10 +61,12 @@ public class GLTex {
     }
 
     public void setFrameBuffer() {
-        // Configure frame buffer
-        int[] frameBuffer = new int[1];
-        glGenFramebuffers(1, frameBuffer, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, frameBuffer[0]);
+        if (mFbo < 0) {
+            int[] frameBuffer = new int[1];
+            glGenFramebuffers(1, frameBuffer, 0);
+            mFbo = frameBuffer[0];
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, mFbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mTexId, 0);
 
         glViewport(0, 0, mWidth, mHeight);
@@ -77,6 +81,10 @@ public class GLTex {
     }
 
     public void delete() {
+        if (mFbo >= 0) {
+            glDeleteFramebuffers(1, new int[] { mFbo }, 0);
+            mFbo = -1;
+        }
         glDeleteTextures(1, new int[] { mTexId }, 0);
     }
 
@@ -89,6 +97,8 @@ public class GLTex {
                     case 3: return GL_RGB16F;
                     case 4: return GL_RGBA16F;
                 }
+            case Byte8:
+                return GL_RGBA8;
             case UInt16:
                 switch (mChannels) {
                     case 1: return GL_R16UI;
@@ -109,6 +119,8 @@ public class GLTex {
                     case 3: return GL_RGB;
                     case 4: return GL_RGBA;
                 }
+            case Byte8:
+                return GL_RGBA;
             case UInt16:
                 switch (mChannels) {
                     case 1: return GL_RED_INTEGER;
@@ -123,6 +135,7 @@ public class GLTex {
     private int type() {
         switch (mFormat) {
             case Float16: return GL_FLOAT;
+            case Byte8: return GL_UNSIGNED_BYTE;
             case UInt16: return GL_UNSIGNED_SHORT;
         }
         return 0;
