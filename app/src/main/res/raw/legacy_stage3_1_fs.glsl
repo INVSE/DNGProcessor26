@@ -631,4 +631,3 @@ void main() {
         color = vec4(sum * 0.25f, 1.f);
     }
 }
-}
