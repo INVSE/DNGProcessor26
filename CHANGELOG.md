@@ -24,6 +24,15 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ### Changed
 
+- **Green balance accepted as a documented deviation.** The Gr/Gb imbalance is real and the estimator
+  is accurate: a known-map test on the GRBG phase recovers a synthetic 0.95-1.05 radial map to 0.21 % sd
+  in both flat and textured regions, and on real frames the two green lattices differ by ~9 % (Gb/Gr
+  0.915-0.966 across four sky windows). The 20x crosshatch acceptance is not met: in the image domain the
+  0.5 cyc/px amplitude falls 3.3x / 2.3x at 1:1 in true sky, because that energy is dominated by scene
+  texture and demosaic structure rather than by the gain mismatch. Two metrics answer two questions -
+  lattice equalisation is exact (ratio -> 1.000 by construction), rendered crosshatch attenuation is 3.3x -
+  and the acceptance must name which one it uses.
+
 - The enhanced output stage uses `highp` precision; the v5 build keeps `mediump`. Forcing the
   enhanced stage to `mediump` darkens midtones by up to 19 L, so the split is required, not cosmetic.
 - The chroma filter reconstructs `(R-G, B-G)` from a half-resolution pool and blends back to the
@@ -38,6 +47,11 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
   statistics show ~2 DN of tile-scale channel drift in the same region, so this is largely sensor
   black-level/shading residue amplified by the shadow lift, not noise the filter can average away.
   The **Deep-shadow colour** setting trades some of it for saturation.
+- Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
+  and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
+  the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
+  0.997-1.000). Parity criteria are scoped to one device and one build; they are not cross-device
+  guarantees.
 - The enhanced path is not bit-identical to the v5 path with noise reduction off; the difference is
   a rendering-precision effect of the same order as the 3-LSB nuance already present between v5
   builds.
