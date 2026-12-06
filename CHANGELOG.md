@@ -42,35 +42,27 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ### Known limitations
 
-- The deepest shadows (L* < 4) still carry low-frequency colour structure on some frames. A lens-cap
-  frame settles the source: per-channel pedestals R 3.72 / G1 3.76 / G2 4.20 / B 3.71 DN, with tile-mean
-  drift of only 0.25-0.38 DN, so the green imbalance is an **offset** of +0.44 DN on G2, not a gain
-  difference, and the earlier "~2 DN tile drift" reading was wrong. Subtracting the pedestal in the float
-  domain moves the night dark-quarter cast from b* -3.02 to -0.01 and the LF chroma from 3.21 to 1.07 -
-  but clipping rises from 2.61 % to 6.77 %, because the pedestal is also the black floor. Shipping the
-  correction therefore needs the tone curve re-derived for the shifted signal range, and that plus the
-  default value of **Deep-shadow colour** (1.0 vs 0.8 vs 0.5) is an open decision. EXIF caveat: the dark
-  frame is ISO 1000 / 1/60 s against the night frame's ISO 640 / 0.1 s, so it is treated as a pedestal
-  measurement, not a dark-current model.
-- **The pedestal is not a fixed device property.** A second dark frame with the night frame's exact
-  exposure (ISO 640, 0.1 s) gives a frame mean of 2.01 DN against 3.85 DN for the first one, with
-  R - G1 and B - G1 changing from -0.04 to -0.17 DN and G2 - G1 from +0.44 to +0.24 DN. What *is*
-  stable is the relative ratio: G1/G2 = 0.8947 and 0.8961 (0.16 % apart) across the two frames. A
-  shipped table of absolute offsets would therefore be wrong by ~2 DN on the next capture; the offset
-  has to be measured per session (in-app capture) or estimated per frame from optically black pixels.
-  With the matched offsets the night frame measures dE16 1.41, cast +0.79 / -0.81, LF chroma 0.87 and
-  clip 4.40 %, against 2.92 / +1.28 -3.02 / 3.21 / 2.61 % uncorrected.
-- **The offset cannot be read from the frame.** `ActiveArea` declares the whole 4288x3216 array active, and
-  the 8-px crop margins carry scene light (on the day frame the top strip is 1.7x the core mean), so there
-  are no optically-black pixels to sample. A fixed calibration table is also ruled out by the frame-to-frame
-  drift above, which leaves per-session capture (or an estimate from near-black scene pixels) as the only
-  sourcing that matches the data.
-- **The correction competes with the tone curve for the black floor.** With the pedestal subtracted, the
-  night clip falls monotonically as the shadow-tone strength is reduced: 4.40 % at 0.41, 3.58 % at 0.25,
-  3.02 % at 0.10 and 2.73 % at 0 - i.e. the reference clip is reachable only by switching the curve off,
-  and even then b* stays at -0.88. Day and ISO 64 colour error roughly double under the same correction
-  (dE16 0.54 -> 1.27 and 0.18 -> 1.01), because the offsets belong to one frame. The correction is
-  therefore measured but not shippable, and the default remains "Deep-shadow colour 0.5 without it".
+- **Deep-shadow colour structure: cause proven, correction not shipped.** A lens-cap frame settles the
+  mechanism. The sensor carries a per-channel black pedestal: at matched exposure (ISO 640, 0.1 s) G2 sits
+  **+0.236 DN** above G1 with R and B ~0.17 DN below, and tile-mean drift is only **0.14-0.38 DN**, so the
+  earlier "~2 DN tile drift" reading is withdrawn. The G1/G2 **ratio is stable to 0.16 %** across captures
+  (0.8947 and 0.8961) while the **absolute pedestal is not** (frame mean 3.85 DN vs 2.01 DN), so fixed
+  offset tables and calibration files are not viable.
+- The correction was verified per frame: with the matched offsets, the night dark-quarter cast moves from
+  b* -3.02 to **-0.81**, the LF chroma from 3.21 to **0.87** and dE16 to **1.41**. It cannot ship as-is: it
+  degrades frames whose pedestal differs (day dE16 0.54 -> 1.21, ISO 64 0.18 -> 1.02), and it competes with
+  the shadow tone curve for the same black floor - the reference clip (2.4-2.6 %) is reachable only with the
+  curve effectively off, and b* stays at -0.88 there.
+- Free estimation from the crop margins is refuted: `ActiveArea` covers the whole 4288x3216 array and the
+  8-px margins carry scene light (day frame: top strip 1.7x the core), with the dark-frame margins sitting
+  0.2-0.5 DN *above* the core rather than at zero.
+- **Shipping status: not shipped.** `pref_nr_shadow_sat = 0.5` remains the mitigation (night cast
+  +0.67 / -1.86, clip 3.95 %, dE16 1.85). The pedestal correction is a documented future feature that needs
+  per-frame sourcing - in-app dark capture, or a per-frame statistical estimator from near-black scene
+  pixels, which is untested.
+- Supporting note on the noise model: the DNG NoiseProfile is not a reliable sigma source. It over-predicts
+  by 13 % in bright sky (15.3 vs 13.5 DN) and mis-predicts in the dark by +24 % and -26 % on the two dark
+  frames (measured 5.55 and 3.28 DN), which is why `MEASURE_NOISE` stays false.
 - Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
   and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
   the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
