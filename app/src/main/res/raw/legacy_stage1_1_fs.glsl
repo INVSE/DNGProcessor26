@@ -11,13 +11,29 @@ uniform sampler2D gainMap;
 uniform usampler2D hotPixels;
 uniform ivec2 hotPixelsSize;
 
+// G1/G2 balance: a 32x24 map of d = (a - 1) * 16 in R16F.
+uniform highp sampler2D grgbMap;
+uniform int grgbMode;
+
 // Sensor and picture variables
-uniform uint cfaPattern; // The Color Filter Arrangement pattern used
+uniform int cfaPattern; // The Color Filter Arrangement pattern used
 uniform vec4 blackLevel; // Blacklevel to subtract for each channel, given in CFA order
 uniform float whiteLevel; // Whitelevel of sensor
 
 // Out
 out float intermediate;
+
+// Same table as demosaic() in stage 1.3: 0 = R, 1 = Gr, 2 = Gb, 3 = B.
+int pxType(ivec2 p) {
+    int index = (p.x & 1) | ((p.y & 1) << 1) | (cfaPattern << 2);
+    switch (index) {
+        case 0: case 5: case 10: case 15: return 0;
+        case 1: case 4: case 11: case 14: return 1;
+        case 2: case 7: case 8: case 13: return 2;
+        case 3: case 6: case 9: case 12: return 3;
+        default: return -1;
+    }
+}
 
 void main() {
     ivec2 xy = ivec2(gl_FragCoord.xy);
@@ -58,5 +74,17 @@ void main() {
         case 3: bl = blackLevel.w; g = gains.w; break;
     }
 
-    intermediate = g * (v - bl) / (whiteLevel - bl);
+    float value = g * (v - bl) / (whiteLevel - bl);
+    if (grgbMode == 1) {
+        int type = pxType(ivec2(gl_FragCoord.xy));
+        if (type == 1 || type == 2) {
+            // The estimator used the same raw array, so rawWidth/rawHeight
+            // match its tile grid and coordinate system.
+            highp float d = texture(grgbMap,
+                    gl_FragCoord.xy / vec2(float(rawWidth), float(rawHeight))).r;
+            highp float a = 1.0 + d * (1.0 / 16.0);
+            value *= (type == 1) ? a : 1.0 / a;
+        }
+    }
+    intermediate = value;
 }

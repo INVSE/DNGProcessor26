@@ -60,13 +60,21 @@ Standard CFA DNGs are rendered by the embedded upstream v5 code under `legacy/`.
 of the v5 `gl` package, `math/Histogram`, and the six `stage1_1` … `stage3_1` shaders, with the v5
 Natural preset. The path is:
 
-1. **PreProcess** — black/white normalisation and hot-pixel handling.
-2. **GreenDemosaic** — directional green interpolation.
+1. **PreProcess** — hot-pixel handling, black/white normalisation, optional G1/G2 balance.
+   `legacy/GreenBalance` runs on the CPU before the pass: it accumulates flat Gr sites, derives the
+   flatness limit from the green `NoiseProfile` (`range < 5σ`, gradient `< 3σ`), and turns a
+   32x24 grid of `ln(Gr/Gb)` into `d = (a - 1) * 16` with `a = r^(-0.5 * strength)`. The map is an
+   `GL_R16F` texture; the shader multiplies Gr by `a` and Gb by `1/a`, which preserves the mean
+   green. Auto is the default and applies only when the median imbalance is 0.004–0.15 and the two
+   sample halves agree; Off skips the estimator and keeps the v5 output byte-identical.
+2. **GreenDemosaic** — directional green interpolation over the corrected raw values.
 3. **ToIntermediate** — red/blue reconstruction, white balance, sensor RGB → XYZ → xyY.
 4. **Analysis** — low-resolution histogram and sigma.
 5. **Blur** — single luminance blur for the legacy LCE uniform (off in every look).
 6. **Output** — optional linear-light channel mix, hue saturation map, sRGB gamma, v5 tone map,
-   optional film emulation, optional color grade.
+   optional film emulation, optional color grade. When the output is scaled, the filtered path
+   renders the tone-mapped image at full size and applies a separable tent resample (X then Y) on
+   display-referred sRGB; the legacy switch keeps the previous point/box path.
 
 It has no exposure fusion, AHE or gain-map texture stage. Its output is pixel-identical to the official
 v5 APK for the same DNG and device when film emulation is off. `legacy/Shaders` expands the shared
@@ -77,6 +85,28 @@ file-name tag (`_Portra400`, `_Velvia50`, `_HP5Plus`) is derived from the applie
 The 2021 `StagePipeline` (`pipeline/`, `gl/`, `colorspace/`, `math/`, its shaders and
 `util/ShaderLoader`) was removed. It produced a noticeably flatter, brighter image than v5 and had no
 renderer-independent use.
+
+## Enhanced noise reduction (optional)
+
+The v5 denoiser is still the default. With **Enhanced noise reduction** on, `RawConverter` renders the
+same cached intermediate through `legacy_stage3_1_fs.glsl` compiled with `PIPE_ENH`, and the sensor
+stage additionally runs two half-resolution passes (`legacy_stage1_2b_fs` builds green-relative
+chroma, `legacy_stage1_2c_fs` pools it). The enhanced output stage differs from v5 in four places:
+
+1. **Chroma pooling** — `(R-G, B-G)` is pooled with luma-guided weights at a radius that grows as the
+   green SNR falls, then Wiener-compressed toward the pooled mean (`w = max(0, 1 - sigma^2/var)`).
+   The result is blended back to the demosaiced chroma with an SNR mask, so daylight keeps its own
+   colour and only noise-dominated pixels take the pooled value.
+2. **Plus-average** — v5's edge-guided plus search runs only while `z / sigma_Y < 3`.
+3. **Bounded luma mean** — the noise-scaled mean moves a pixel by at most `nrDevK * sigma_Y`
+   (1.5 by default) and fades out above 3 sigma.
+4. **Explicit shadow tone and shadow colour** — `y' = max(y - black, 0) * (1 - strength * exp(-y'/pivot))`
+   sets the black floor without desaturating, and `g(L) = mix(gain, 1, smoothstep(3, 10, L*))` trims
+   chroma in the deepest shadows only (`pref_nr_shadow_sat`, default 0.5).
+
+`PIPE_ENH` compiles at `highp`; the v5 build stays `mediump`, which is a hard requirement (mediump
+darkens midtones by up to 19 L). No colour is pulled toward a fixed point anywhere in the enhanced
+path: the chroma target is the local mean, never D50 or grey.
 
 ## Look model
 
@@ -92,6 +122,9 @@ jobs: per-hue saturation trim and a final display-referred grade.
 HP5, Aerochrome, IR B&W and Teal & Orange. Applying a look writes every user-facing field. The UI
 finds the active look by comparing the current `EditSettings` with the snapshots, so editing any
 control simply produces Custom; there is no stored "selected preset" that can drift from the values.
+Aerochrome is a diagnostic false-colour look, not a neutral profile: its channel mix maps `R' = G`,
+so a red object becomes green and a blue sky becomes magenta. That colour shift is the selected
+look; **Natural** with the same matrices is the neutral reference.
 
 ## Darkroom preview
 
@@ -103,11 +136,12 @@ preview bitmap. The saturation and histogram textures are reused/deleted between
 slider drag does not leak GPU textures.
 
 The output shader has a `renderScale` uniform. Export passes `1,1` and keeps the original integer
-`gl_FragCoord + outOffset` path; the preview passes `cropSize / previewSize` and samples the cached
-intermediate at screen resolution. The preview is therefore a look preview: per-pixel tone,
-saturation and film color are representative, but grain-level denoise and sharpening are sampled at
-reduced resolution. Export remains full-resolution and is pixel-identical to the pre-preview build
-on the same DNG.
+`gl_FragCoord + outOffset` path. The preview passes `cropSize / previewSize`; with the default
+filtered setting `RawConverter` renders the tone-mapped image at full size into an RGBA8 FBO, then
+runs a separable tent resample (X into a `previewWidth x cropHeight` buffer, Y into the block FBO).
+The legacy switch keeps the previous point/box path. The preview is therefore a look preview, but
+the resample no longer aliases the residual 2-pixel green pattern into a coarse grid. Export remains
+full-resolution and is pixel-identical to the pre-preview build on the same DNG.
 
 `DngParser.extractPreview()` copies the IFD0 YCbCr JPEG preview out of the file before the SubIFD
 merge drops the preview layout; `PreviewSession` decodes it with `BitmapFactory`, scales it to the

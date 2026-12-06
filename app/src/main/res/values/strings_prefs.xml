@@ -27,6 +27,13 @@
 
     <string name="pref_post_process" translatable="false">pref_post_process</string>
     <string name="pref_noise_reduce" translatable="false">pref_noise_reduce</string>
+    <string name="pref_nr_enhanced" translatable="false">pref_nr_enhanced</string>
+    <string name="pref_nr_kc" translatable="false">pref_nr_kc</string>
+    <string name="pref_nr_ky" translatable="false">pref_nr_ky</string>
+    <string name="pref_nr_shadow_sat" translatable="false">pref_nr_shadow_sat</string>
+    <string name="pref_green_balance" translatable="false">pref_green_balance</string>
+    <string name="pref_green_balance_mode" translatable="false">pref_green_balance_mode</string>
+    <string name="pref_resize_mode" translatable="false">pref_resize_mode</string>
     <string name="pref_lce" translatable="false">pref_lce</string>
     <string name="pref_forward_matrix" translatable="false">pref_forward_matrix</string>
     <string name="pref_gain_map" translatable="false">pref_gain_map</string>

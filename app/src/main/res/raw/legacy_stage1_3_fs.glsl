@@ -15,6 +15,12 @@ uniform vec3 neutralPoint; // The camera neutral
 // Transform
 uniform mat3 sensorToXYZ; // Color transform from sensor to XYZ.
 
+// Chroma denoise (enhanced NR only): half-resolution joint bilateral output.
+// When disabled the shader is the exact v5 path.
+uniform int nrChromaEnabled;
+uniform sampler2D ratioBuffer;
+uniform int nrProbeNoClamp;   // 1: leave clamping to convertSensorToIntermediate
+
 // Out
 out vec3 intermediate;
 
@@ -157,5 +163,23 @@ void main() {
     float[9] rawPatch = load3x3(x, y, rawBuffer);
     float[9] greenPatch = load3x3(x, y, greenBuffer);
     vec3 sensor = demosaic(x, y, rawPatch, greenPatch);
+    if (nrChromaEnabled == 1) {
+        // Replace R and B with the half-resolution filtered ratios applied to
+        // the full-resolution green: chroma is denoised, luma is untouched.
+        // Filtered (R-G, B-G) at half resolution, added back to this pixel's
+        // own green: luma is untouched and nothing is extrapolated.
+        vec4 t = texture(ratioBuffer,
+                gl_FragCoord.xy / vec2(float(rawWidth), float(rawHeight)));
+        vec2 dFiltered = t.xy;
+        // The demosaiced chroma, kept as the fallback: replacing it outright is
+        // what injected the half-resolution noise into daylight.
+        vec2 dDemos = vec2(sensor.r - sensor.g, sensor.b - sensor.g);
+        vec2 d = mix(dDemos, dFiltered, clamp(t.w, 0.f, 1.f));
+        if (d.x != d.x || d.y != d.y) {
+            d = dDemos;      // unreadable texture: leave the pixel as demosaiced
+        }
+        vec3 rebuilt = vec3(sensor.g + d.x, sensor.g, sensor.g + d.y);
+        sensor = nrProbeNoClamp == 1 ? rebuilt : clamp(rebuilt, 0.f, 4.f);
+    }
     intermediate = convertSensorToIntermediate(sensor);
 }

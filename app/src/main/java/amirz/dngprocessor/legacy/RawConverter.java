@@ -32,6 +32,8 @@ import amirz.dngprocessor.legacy.params.SensorParams;
 public class RawConverter implements AutoCloseable {
     private static final String TAG = "RawConverter";
     private static final boolean DEBUG = true;
+    /** See the call site: the measured model is not trustworthy yet. */
+    private static final boolean MEASURE_NOISE = false;
 
     /**
      * Matrix to convert from CIE XYZ colorspace to sRGB, Bradford-adapted to D65.
@@ -128,6 +130,7 @@ public class RawConverter implements AutoCloseable {
     private ProcessParams process;
     private float[] XYZtoProPhoto;
     private float[] proPhotoToSRGB;
+    private NoiseModel noiseModel;
     private GLCore core;
     private GLProgram square;
 
@@ -161,6 +164,10 @@ public class RawConverter implements AutoCloseable {
 
         outWidth = argbOutput.getWidth();
         outHeight = argbOutput.getHeight();
+        // Render straight into the output bitmap. The export path always
+        // allocates the crop size, so scale is 1 and the filtered path stays a
+        // no-op; a caller that passes a smaller bitmap (the preview does not)
+        // would get the tent resample through setRenderSize().
         renderWidth = outWidth;
         renderHeight = outHeight;
         mDefaultOut = argbOutput;
@@ -249,6 +256,30 @@ public class RawConverter implements AutoCloseable {
 
         if (DEBUG) Log.d(TAG, "sensorToXYZ xform used: " + Arrays.toString(sensorToXYZ_D50));
 
+        float[] neutral = new float[3];
+        for (int i = 0; i < 3; i++) {
+            neutral[i] = sensor.neutralColorPoint[i].floatValue();
+        }
+        float[] noiseProfileUsed = sensor.noiseProfile;
+        if (process.nrMode > 0 && MEASURE_NOISE) {
+            // The tag is a fixed pair without an ISO term and can be several
+            // times off for this exposure; measure it from the frame itself.
+            // Off by default: the estimator below is not yet accurate enough to
+            // be trusted (it reads 2.1-2.4x the tag on the ISO 640 frame while
+            // block statistics say 1.15-1.3x), so the tag is used.
+            float[] measured = NoiseFit.fit(rawImageInput, sensor.inputWidth, sensor.inputHeight,
+                    sensor.inputStride, sensor.cfaVal, sensor.blackLevelPattern, sensor.whiteLevel,
+                    sensor.noiseProfile);
+            if (DEBUG) Log.d(TAG, "Noise fit measured=" + Arrays.toString(measured) + " diag=" + NoiseFit.lastDiag);
+            if (measured != null) {
+                noiseProfileUsed = measured;
+            }
+        }
+        noiseModel = NoiseModel.create(sensorToXYZ_D50, neutral, noiseProfileUsed);
+        if (DEBUG) Log.d(TAG, "Noise model valid: " + noiseModel.isValid()
+                + " A=" + Arrays.toString(noiseModel.noiseA)
+                + " B=" + Arrays.toString(noiseModel.noiseB));
+
         XYZtoProPhoto = new float[9];
         System.arraycopy(sXYZtoProPhoto, 0, XYZtoProPhoto, 0, sXYZtoProPhoto.length);
         if (DEBUG) Log.d(TAG, "XYZtoProPhoto xform used: " + Arrays.toString(XYZtoProPhoto));
@@ -257,6 +288,31 @@ public class RawConverter implements AutoCloseable {
         multiply(sXYZtoSRGB, sProPhotoToXYZ, /*out*/proPhotoToSRGB);
         if (DEBUG) Log.d(TAG, "proPhotoToSRGB xform used: " + Arrays.toString(proPhotoToSRGB));
 
+        // The G1/G2 estimate reads the same raw array that stage 1.1 samples,
+        // after any DNG opcode GainMap has been applied in place. A device
+        // profile gain map is applied in the shader instead, so auto stays off
+        // there to avoid correcting twice.
+        GreenBalance.Result greenBalance = null;
+        int greenMode = process.greenBalanceMode;
+        if (greenMode != GreenBalance.MODE_OFF) {
+            boolean force = greenMode == GreenBalance.MODE_ON;
+            if (!force && sensor.gainMap != null) {
+                Log.d(TAG, "Green balance off: device gain map is applied after the estimate");
+            } else {
+                long started = System.nanoTime();
+                greenBalance = GreenBalance.estimate(rawImageInput, sensor.inputWidth,
+                        sensor.inputHeight, sensor.cfa, sensor.blackLevelPattern,
+                        sensor.whiteLevel, sensor.noiseProfile[2], sensor.noiseProfile[3],
+                        force);
+                Log.d(TAG, "Green balance " + GreenBalance.reasonName(greenBalance.reason)
+                        + " apply=" + greenBalance.apply
+                        + " strength=" + greenBalance.strength
+                        + " imbalance=" + greenBalance.imbalance
+                        + " coverage=" + greenBalance.coverage
+                        + " in " + ((System.nanoTime() - started) / 1_000_000) + " ms");
+            }
+        }
+
         // Write the variables first
         core = new GLCore(argbOutput);
         square = (GLProgram) core.getProgram();
@@ -264,8 +320,20 @@ public class RawConverter implements AutoCloseable {
         square.setIn(rawImageInput, sensor.inputWidth, sensor.inputHeight, sensor.cfa);
         square.setGainMap(sensor.gainMap, sensor.gainMapSize);
         square.setBlackWhiteLevel(sensor.blackLevelPattern, sensor.whiteLevel);
+        square.setGreenBalance(greenBalance);
         square.sensorPreProcess(sensor.hotPixels, sensor.hotPixelsSize);
         square.greenDemosaic();
+        if (process.nrMode > 0 && noiseProfileUsed != null && noiseProfileUsed.length >= 6) {
+            // Chroma denoise in linear sensor RGB, before the sensor signal is
+            // clamped and converted to xyY: there the R/G and B/G ratios are
+            // well conditioned, while chromaticity at low signal is not.
+            float[] neutralRatio = {
+                    neutral[0] / neutral[1],
+                    neutral[2] / neutral[1]
+            };
+            float[] greenNoise = { noiseProfileUsed[2], noiseProfileUsed[3] };
+            square.sensorChromaDenoise(neutralRatio, greenNoise, process.nrKc);
+        }
 
         square.prepareToIntermediate();
         square.setNeutralPoint(sensor.neutralColorPoint, sensor.cfaVal);
@@ -342,13 +410,39 @@ public class RawConverter implements AutoCloseable {
         this.process = process;
         float scaleX = renderWidth / (float) out.getWidth();
         float scaleY = renderHeight / (float) out.getHeight();
+        boolean filtered = process.resizeFiltered
+                && (Math.abs(scaleX - 1f) >= 0.001f || Math.abs(scaleY - 1f) >= 0.001f);
 
-        square.prepareForOutput(process.histFactor, process.satLimit, scaleX, scaleY);
-        square.setf("noiseProfile", sensor.noiseProfile[2], sensor.noiseProfile[3]);
+        square.prepareForOutput(process.histFactor, process.satLimit,
+                filtered ? 1f : scaleX, filtered ? 1f : scaleY, process.nrMode);
+        float[] noiseProfile = sensor.noiseProfile;
+        boolean hasNoiseProfile = noiseProfile != null && noiseProfile.length >= 4;
+        square.setf("noiseProfile",
+                hasNoiseProfile ? noiseProfile[2] : 0f,
+                hasNoiseProfile ? noiseProfile[3] : 0f);
+        if (noiseModel != null && noiseModel.isValid()) {
+            square.setf("nrSensorToXYZ", noiseModel.sensorToXYZ);
+            square.setf("nrXYZtoSensor", noiseModel.xyzToSensor);
+            square.setf("nrNoiseA", noiseModel.noiseA);
+            square.setf("nrNoiseB", noiseModel.noiseB);
+            square.seti("nrNoiseEnabled", 1);
+        } else {
+            square.seti("nrNoiseEnabled", 0);
+        }
         square.setLCE(process.lce);
         square.setToneMapCoeffs(CUSTOM_ACR3_TONEMAP_CURVE_COEFFS);
         square.setTransforms2(XYZtoProPhoto, proPhotoToSRGB);
         square.setChannelMix(process.channelMatrix, process.channelMixEnabled);
+        square.setf("nrK", process.nrKc, process.nrKy);
+        square.setf("nrShadowSatGain", process.shadowSatGain);
+        if (process.nrMode > 0) {
+            square.setf("nrToneStrength", process.shadowToneStrength);
+            square.setf("nrTonePivot", process.shadowTonePivot);
+            square.setf("nrToneBlack", process.shadowToneBlack);
+            square.setf("nrDevK", process.nrDevK);
+            square.seti("nrProbeNoClamp", 0);
+        }
+        if (DEBUG) Log.d(TAG, "Enhanced NR kC=" + process.nrKc + " kY=" + process.nrKy);
         square.setDenoiseFactor(process.denoiseFactor);
         square.setSharpenFactor(process.sharpenFactor);
         square.setSaturation(process.saturationMap);
@@ -356,7 +450,14 @@ public class RawConverter implements AutoCloseable {
         square.setColorWheels(process.wheelHue, process.wheelSat, process.wheelLum);
         square.setOutOffset(sensor.outputOffsetX, sensor.outputOffsetY);
 
-        core.intermediateToOutput(out);
+        if (filtered) {
+            square.beginFilteredOutput(renderWidth, renderHeight,
+                    out.getWidth(), out.getHeight());
+            core.intermediateToOutput(out, true);
+            square.endFilteredOutput();
+        } else {
+            core.intermediateToOutput(out);
+        }
     }
 
     @Override

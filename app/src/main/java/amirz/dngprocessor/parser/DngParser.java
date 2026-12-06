@@ -466,7 +466,20 @@ public class DngParser {
         if (noiseProfile == null) {
             sensor.noiseProfile = new float[6];
         } else {
-            sensor.noiseProfile = noiseProfile.getFloatArray();
+            float[] values = noiseProfile.getFloatArray();
+            if (values.length == 2) {
+                // DNG spec: a two-value profile applies to every channel.
+                sensor.noiseProfile = new float[] {
+                        values[0], values[1],
+                        values[0], values[1],
+                        values[0], values[1]
+                };
+            } else if (values.length >= 6) {
+                sensor.noiseProfile = Arrays.copyOf(values, 6);
+            } else {
+                // Malformed profile; keep zeros rather than fail on upload.
+                sensor.noiseProfile = new float[6];
+            }
         }
 
         TIFFTag activeAreaTag = tags.get(TIFF.TAG_ActiveArea);
@@ -510,6 +523,8 @@ public class DngParser {
 
         Preferences pref = Preferences.global();
         DngDocument doc = parseDocument(Options.fromPreferences());
+        // TEMPORARY evaluation hook (uncommitted): synthetic Poisson-Gaussian noise injection.
+        byte[] rawIn = doc.raw;
         Bitmap argbOutput = Bitmap.createBitmap(doc.cropWidth, doc.cropHeight,
                 Bitmap.Config.ARGB_8888);
 
@@ -524,7 +539,7 @@ public class DngParser {
 
         try (amirz.dngprocessor.legacy.RawConverter converter =
                      new amirz.dngprocessor.legacy.RawConverter(
-                             doc.sensor, legacyProcess, doc.raw, argbOutput)) {
+                             doc.sensor, legacyProcess, rawIn, argbOutput)) {
             converter.sensorToIntermediate();
             NotifHandler.progress(mContext, steps[0] + ADD_STEPS, 1);
             converter.analyzeIntermediate();

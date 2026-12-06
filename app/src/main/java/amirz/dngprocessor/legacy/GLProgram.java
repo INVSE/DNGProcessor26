@@ -28,13 +28,21 @@ public class GLProgram extends GLProgramBase {
     private final int mProgramSensorPreProcess;
     private final int mProgramSensorGreenDemosaic;
     private final int mProgramSensorToIntermediate;
+    private final int mProgramSensorRatio;
+    private final int mProgramRatioBilateral;
     private final int mProgramIntermediateAnalysis;
     private final int mProgramIntermediateBlur;
     private final int mProgramIntermediateToSRGB;
+    private final int mProgramIntermediateToSRGBEnh;
+    private final int mProgramResample;
 
     private final int[] fbo = new int[1];
     private int inWidth, inHeight, cfaPattern;
     private GLTex mSensorUI, mGainMap, mSensor, mSensorG, mIntermediate, mBlurred;
+    private GLTex mRatioA, mRatioB;
+    private GLTex mGreenBalance;
+    private GLTex mFullRes, mXPass;
+    private int mFilteredOutHeight;
     private GLTex mHistTex, mSaturationTex;
     private boolean mOutputTexturesReady;
     private float[] sigma;
@@ -48,9 +56,13 @@ public class GLProgram extends GLProgramBase {
         mProgramSensorPreProcess = createProgram(vertexShader, Shaders.FS_PREPROCESS);
         mProgramSensorGreenDemosaic = createProgram(vertexShader, Shaders.FS_GREENDEMOSAIC);
         mProgramSensorToIntermediate = createProgram(vertexShader, Shaders.FS_INTERMEDIATE);
+        mProgramSensorRatio = createProgram(vertexShader, Shaders.FS_RATIO_DEMOSAIC);
+        mProgramRatioBilateral = createProgram(vertexShader, Shaders.FS_RATIO_BILATERAL);
         mProgramIntermediateAnalysis = createProgram(vertexShader, Shaders.FS_ANALYSIS);
         mProgramIntermediateBlur = createProgram(vertexShader, Shaders.FS_BLUR);
         mProgramIntermediateToSRGB = createProgram(vertexShader, Shaders.FS_OUTPUT);
+        mProgramIntermediateToSRGBEnh = createProgram(vertexShader, Shaders.FS_OUTPUT_ENH);
+        mProgramResample = createProgram(vertexShader, Shaders.FS_RESAMPLE);
 
         // Link first program
         useProgram(mProgramSensorPreProcess);
@@ -101,12 +113,24 @@ public class GLProgram extends GLProgramBase {
         seti("hotPixels", 4);
         seti("hotPixelsSize", hotPixelsSize);
 
+        if (mGreenBalance != null) {
+            mGreenBalance.bind(GL_TEXTURE5);
+            seti("grgbMap", 5);
+            seti("grgbMode", 1);
+        } else {
+            seti("grgbMode", 0);
+        }
+
         GLTex hotPx = new GLTex(hotPixelsSize[0], hotPixelsSize[1], 1, GLTex.Format.UInt16,
                 ShortBuffer.wrap(hotPixels), GL_NEAREST, GL_REPEAT);
         hotPx.bind(GL_TEXTURE4);
 
         drawBlocks(inWidth, inHeight);
 
+        if (mGreenBalance != null) {
+            mGreenBalance.delete();
+            mGreenBalance = null;
+        }
         mSensorUI.delete();
         mGainMap.delete();
         hotPx.delete();
@@ -131,6 +155,58 @@ public class GLProgram extends GLProgramBase {
         drawBlocks(inWidth, inHeight);
     }
 
+    /**
+     * Half-resolution chroma denoise in linear sensor RGB, before the sensor
+     * signal is converted to xyY. Works on R/G and B/G ratios so the green
+     * (luminance-carrying) channel is never filtered here.
+     *
+     * @param neutralRatio camera neutral as (R/G, B/G)
+     * @param greenNoise   (S, O) of the green channel, measured from the raw data
+     */
+    public void sensorChromaDenoise(float[] neutralRatio, float[] greenNoise, float radius) {
+        int hw = Math.max(1, (inWidth + 1) / 2);
+        int hh = Math.max(1, (inHeight + 1) / 2);
+
+        useProgram(mProgramSensorRatio);
+        seti("rawBuffer", 0);
+        seti("greenBuffer", 2);
+        seti("rawWidth", inWidth);
+        seti("rawHeight", inHeight);
+        seti("cfaPattern", cfaPattern);
+
+        mRatioA = new GLTex(hw, hh, 4, GLTex.Format.Float16, null);
+        mSensor.bind(GL_TEXTURE0);
+        mSensorG.bind(GL_TEXTURE2);
+        mRatioA.setFrameBuffer();
+        drawBlocks(hw, hh);
+
+        useProgram(mProgramRatioBilateral);
+        seti("ratioBuffer", 5);
+        seti("ratioWidth", hw);
+        seti("ratioHeight", hh);
+        setf("nrNeutralRatio", neutralRatio[0], neutralRatio[1]);
+        setf("nrGreenNoise", greenNoise[0], greenNoise[1]);
+        setf("nrRatioRadius", radius);
+
+        mRatioB = new GLTex(hw, hh, 4, GLTex.Format.Float16, null, GL_LINEAR);
+        mRatioA.bind(GL_TEXTURE5);
+        mRatioB.setFrameBuffer();
+        drawBlocks(hw, hh);
+    }
+
+    /**
+     * Uploads the G1/G2 correction map used by the pre-process stage.
+     * The texture is consumed and deleted by {@link #sensorPreProcess}.
+     */
+    public void setGreenBalance(GreenBalance.Result result) {
+        if (result == null || !result.apply) {
+            mGreenBalance = null;
+            return;
+        }
+        mGreenBalance = new GLTex(GreenBalance.GW, GreenBalance.GH, 1, GLTex.Format.Float16,
+                FloatBuffer.wrap(result.map), GL_LINEAR, GL_CLAMP_TO_EDGE);
+    }
+
     public void prepareToIntermediate() {
         useProgram(mProgramSensorToIntermediate);
 
@@ -145,6 +221,14 @@ public class GLProgram extends GLProgramBase {
         // Load mosaic and green raw texture
         mSensor.bind(GL_TEXTURE0);
         mSensorG.bind(GL_TEXTURE2);
+
+        if (mRatioB != null) {
+            mRatioB.bind(GL_TEXTURE5);
+            seti("ratioBuffer", 5);
+            seti("nrChromaEnabled", 1);
+        } else {
+            seti("nrChromaEnabled", 0);
+        }
 
         // Configure frame buffer
         mIntermediate.setFrameBuffer();
@@ -244,9 +328,11 @@ public class GLProgram extends GLProgramBase {
     }
 
     public void prepareForOutput(float histFactor, float satLimit,
-                                 float renderScaleX, float renderScaleY) {
-        // Now switch to the last program
-        useProgram(mProgramIntermediateToSRGB);
+                                 float renderScaleX, float renderScaleY, int nrMode) {
+        // Now switch to the last program. nrMode selects the exact-v5 build
+        // or the enhanced build; they come from the same source with different
+        // defines.
+        useProgram(nrMode == 1 ? mProgramIntermediateToSRGBEnh : mProgramIntermediateToSRGB);
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
 
@@ -284,6 +370,60 @@ public class GLProgram extends GLProgramBase {
         setf("renderScale", renderScaleX, renderScaleY);
     }
 
+    /**
+     * First half of the filtered output path: renders the tone-mapped image at
+     * full intermediate size, then applies the horizontal tent pass into a
+     * {@code outWidth x renderHeight} buffer. The vertical pass runs per block
+     * from {@link #filteredOutputBlock}.
+     */
+    public void beginFilteredOutput(int renderWidth, int renderHeight,
+                                    int outWidth, int outHeight) {
+        mFilteredOutHeight = outHeight;
+
+        mFullRes = new GLTex(renderWidth, renderHeight, 4, GLTex.Format.Byte8, null);
+        mFullRes.setFrameBuffer();
+        setf("renderScale", 1f, 1f);
+        seti("yOffset", 0);
+        drawBlocks(renderWidth, renderHeight);
+
+        mXPass = new GLTex(outWidth, renderHeight, 4, GLTex.Format.Byte8, null);
+        mXPass.setFrameBuffer();
+
+        useProgram(mProgramResample);
+        mFullRes.bind(GL_TEXTURE0);
+        seti("src", 0);
+        seti("dir", 1, 0);
+        setf("scale", renderWidth / (float) outWidth);
+        seti("yOffset", 0);
+        glViewport(0, 0, outWidth, renderHeight);
+        draw();
+    }
+
+    /** Vertical tent pass for one output block. */
+    public void filteredOutputBlock(int outWidth, int y, int height) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
+
+        useProgram(mProgramResample);
+        mXPass.bind(GL_TEXTURE0);
+        seti("src", 0);
+        seti("dir", 0, 1);
+        setf("scale", mXPass.getHeight() / (float) mFilteredOutHeight);
+        seti("yOffset", y);
+        glViewport(0, 0, outWidth, height);
+        draw();
+    }
+
+    public void endFilteredOutput() {
+        if (mFullRes != null) {
+            mFullRes.delete();
+            mFullRes = null;
+        }
+        if (mXPass != null) {
+            mXPass.delete();
+            mXPass = null;
+        }
+    }
+
     public void setLCE(boolean lce) {
         seti("lce", lce ? 1 : 0);
     }
@@ -307,9 +447,15 @@ public class GLProgram extends GLProgramBase {
     }
 
     public void setDenoiseFactor(int denoiseFactor) {
-        denoiseFactor = (int)((float) denoiseFactor * Math.sqrt(sigma[0] + sigma[1]));
-        Log.d(TAG, "Denoise radius " + denoiseFactor);
-        seti("radiusDenoise", denoiseFactor);
+        float radius = (float) denoiseFactor * (float) Math.sqrt(sigma[0] + sigma[1]);
+        // Keep the original double-precision expression for the v5 uniform so
+        // the reference path rounds exactly as before.
+        int legacyRadius = (int) ((float) denoiseFactor * Math.sqrt(sigma[0] + sigma[1]));
+        Log.d(TAG, "Denoise radius " + legacyRadius + " enhanced " + Math.min(radius, 24f));
+        seti("radiusDenoise", legacyRadius);
+        // Enhanced mode uses the continuous radius; capped so a noisy frame
+        // cannot turn the ring search into a full-image blur.
+        setf("radiusDenoiseF", Math.min(radius, 24f));
     }
 
     public void setSharpenFactor(float sharpenFactor) {

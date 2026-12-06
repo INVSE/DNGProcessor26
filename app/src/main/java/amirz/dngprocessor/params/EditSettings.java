@@ -1,5 +1,7 @@
 package amirz.dngprocessor.params;
 
+import amirz.dngprocessor.legacy.GreenBalance;
+
 import java.util.Arrays;
 
 /**
@@ -22,6 +24,16 @@ public final class EditSettings {
     public final float[] saturationMap = new float[SATURATION_STEPS];
     public float satLimit = 0.95f;
     public int denoiseFactor = 100;
+    /** 0 = v5 denoiser, 1 = experimental enhanced NR. */
+    public int nrMode;
+    public float nrKc = 2.5f;
+    public float nrKy = 1.25f;
+    /** Deep-shadow chroma gain, 1 = untouched. */
+    public float shadowSatGain = 0.5f;
+    /** G1/G2 balance: auto (default), off, or forced on for debugging. */
+    public int greenBalanceMode = GreenBalance.MODE_AUTO;
+    /** Use the separable tent resample when the output is scaled. */
+    public boolean resizeFiltered = true;
     public final float[] wheelHue = new float[WHEEL_COUNT];
     public final float[] wheelSat = new float[WHEEL_COUNT];
     public final float[] wheelLum = new float[WHEEL_COUNT];
@@ -37,6 +49,12 @@ public final class EditSettings {
         System.arraycopy(saturationMap, 0, copy.saturationMap, 0, SATURATION_STEPS);
         copy.satLimit = satLimit;
         copy.denoiseFactor = denoiseFactor;
+        copy.nrMode = nrMode;
+        copy.nrKc = nrKc;
+        copy.nrKy = nrKy;
+        copy.shadowSatGain = shadowSatGain;
+        copy.greenBalanceMode = greenBalanceMode;
+        copy.resizeFiltered = resizeFiltered;
         System.arraycopy(wheelHue, 0, copy.wheelHue, 0, WHEEL_COUNT);
         System.arraycopy(wheelSat, 0, copy.wheelSat, 0, WHEEL_COUNT);
         System.arraycopy(wheelLum, 0, copy.wheelLum, 0, WHEEL_COUNT);
@@ -48,7 +66,10 @@ public final class EditSettings {
                 || base != other.base
                 || punch != other.punch
                 || Float.compare(satLimit, other.satLimit) != 0
-                || denoiseFactor != other.denoiseFactor) {
+                || denoiseFactor != other.denoiseFactor
+                || nrMode != other.nrMode
+                || Float.compare(nrKc, other.nrKc) != 0
+                || Float.compare(nrKy, other.nrKy) != 0) {
             return false;
         }
         for (int i = 0; i < SATURATION_STEPS; i++) {

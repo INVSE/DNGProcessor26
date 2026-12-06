@@ -6,10 +6,87 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ## [Unreleased]
 
+### Added
+
+- **Enhanced noise reduction** (`Enhanced noise reduction` switch, off by default). A second output
+  stage renders through a soft-weighted pipeline: a green-noise model drives a half-resolution chroma
+  filter, an edge-guided plus-average runs only where the signal is below its own noise, and a bounded
+  luma mean removes remaining grain while preserving the local mean. On the reference frames the
+  enhanced path matches the v5 denoiser on luma noise (synthetic rms 1.34 / 1.13 / 0.91 against v5's
+  1.33 / 1.13 / 0.90 at k = 8 / 16 / 32) and reduces low-frequency colour error by 21-32 %.
+- **Deep-shadow colour** (`pref_nr_shadow_sat`, default 0.5). An explicit gain on the signal,
+  `g(L) = mix(gain, 1, smoothstep(3, 10, L*))`, applied after the denoiser. Midtones and highlights
+  are untouched by construction; the default halves chroma below L* 3 to calm colour mottle in
+  near-black areas. Setting it to 1.0 keeps the signal unmodified.
+- **Explicit shadow tone** for the enhanced path: `y' = max(y - black, 0) * (1 - strength * exp(-y'/pivot))`
+  with defaults 0.41 / 0.03 / 0.0005. It replaces the v5 desaturation crush as the black-floor
+  mechanism, so the enhanced path no longer desaturates the shadows to reach the reference clip.
+
+### Changed
+
+- **Green balance accepted as a documented deviation.** The Gr/Gb imbalance is real and the estimator
+  is accurate: a known-map test on the GRBG phase recovers a synthetic 0.95-1.05 radial map to 0.21 % sd
+  in both flat and textured regions, and on real frames the two green lattices differ by ~9 % (Gb/Gr
+  0.915-0.966 across four sky windows). The 20x crosshatch acceptance is not met: in the image domain the
+  0.5 cyc/px amplitude falls 3.3x / 2.3x at 1:1 in true sky, because that energy is dominated by scene
+  texture and demosaic structure rather than by the gain mismatch. Two metrics answer two questions -
+  lattice equalisation is exact (ratio -> 1.000 by construction), rendered crosshatch attenuation is 3.3x -
+  and the acceptance must name which one it uses.
+
+- The enhanced output stage uses `highp` precision; the v5 build keeps `mediump`. Forcing the
+  enhanced stage to `mediump` darkens midtones by up to 19 L, so the split is required, not cosmetic.
+- The chroma filter reconstructs `(R-G, B-G)` from a half-resolution pool and blends back to the
+  demosaiced value with an SNR mask, instead of replacing it. The previous substitution cost 45 % of
+  daylight texture and up to 5 units of colour error; the blend restores texHF 1.01 and MTF 101 %
+  while keeping the shadow chroma gain.
+
+### Known limitations
+
+- **Deep-shadow colour structure: cause proven, correction not shipped.** A lens-cap frame settles the
+  mechanism. The sensor carries a per-channel black pedestal: at matched exposure (ISO 640, 0.1 s) G2 sits
+  **+0.236 DN** above G1 with R and B ~0.17 DN below, and tile-mean drift is only **0.14-0.38 DN**, so the
+  earlier "~2 DN tile drift" reading is withdrawn. The G1/G2 **ratio is stable to 0.16 %** across captures
+  (0.8947 and 0.8961) while the **absolute pedestal is not** (frame mean 3.85 DN vs 2.01 DN), so fixed
+  offset tables and calibration files are not viable.
+- The correction was verified per frame: with the matched offsets, the night dark-quarter cast moves from
+  b* -3.02 to **-0.81**, the LF chroma from 3.21 to **0.87** and dE16 to **1.41**. It cannot ship as-is: it
+  degrades frames whose pedestal differs (day dE16 0.54 -> 1.21, ISO 64 0.18 -> 1.02), and it competes with
+  the shadow tone curve for the same black floor - the reference clip (2.4-2.6 %) is reachable only with the
+  curve effectively off, and b* stays at -0.88 there.
+- Free estimation from the crop margins is refuted: `ActiveArea` covers the whole 4288x3216 array and the
+  8-px margins carry scene light (day frame: top strip 1.7x the core), with the dark-frame margins sitting
+  0.2-0.5 DN *above* the core rather than at zero.
+- **Rectification inflates the measured pedestal.** Roughly half the dark-frame samples sit at exactly
+  0 (zero fraction 48-59 %), and a rectified Gaussian would give mean/sigma = 0.399 against the measured
+  0.60-0.70, so about 40 % of each channel mean is clipping rather than offset. The true offsets are
+  +1.56-1.82 DN (first frame) and +0.64-0.84 DN (second), and G2 carries both the largest offset and the
+  largest sigma (10-15 % above G1) - the green imbalance is offset *and* noise, not one of them. The applied
+  correction results above stand; what changes is the estimator: a per-channel black point must be fitted
+  from the histogram (percentile), not read as the mean, which is exactly what the disabled noise-fit
+  helper attempts.
+- **Shipping status: not shipped.** `pref_nr_shadow_sat = 0.5` remains the mitigation (night cast
+  +0.67 / -1.86, clip 3.95 %, dE16 1.85). The pedestal correction is a documented future feature that needs
+  per-frame sourcing - in-app dark capture, or a per-frame statistical estimator from near-black scene
+  pixels, which is untested.
+- Supporting note on the noise model: the DNG NoiseProfile is not a reliable sigma source. It over-predicts
+  by 13 % in bright sky (15.3 vs 13.5 DN) and mis-predicts in the dark by +24 % and -26 % on the two dark
+  frames (measured 5.55 and 3.28 DN), which is why `MEASURE_NOISE` stays false.
+- Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
+  and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
+  the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
+  0.997-1.000). Parity criteria are scoped to one device and one build; they are not cross-device
+  guarantees.
+- The enhanced path is not bit-identical to the v5 path with noise reduction off; the difference is
+  a rendering-precision effect of the same order as the 3-LSB nuance already present between v5
+  builds.
+
+
 ### Changed
 
 - A rejected DNG now reports why: parser failures use a dedicated toast instead of the generic
   "Could not load", and LinearRaw files say that the renderer is CFA only.
+- Fresh installs now default to Natural with noise reduction and the forward matrix on; local
+  contrast, the gain map and film emulation stay off.
 
 ### Fixed
 
@@ -32,6 +109,19 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ### Added
 
+- **G1/G2 green balance with an Auto mode.** Some sensors do not give the two green sites the same
+  response; the v5 demosaic treats them as equal and leaves a 2-pixel crosshatch. Per file, the
+  estimator accumulates locally flat Gr sites, derives flatness from the `NoiseProfile` instead of
+  a fixed percentage, and builds a 32x24 map of `d = (a - 1) * 16`. Stage 1.1 applies `a` to Gr and
+  `1/a` to Gb. Auto is the default and applies only above a measured imbalance; Off keeps the v5
+  output byte-identical, and On forces full strength for debugging. On a synthetic flat field the
+  2-row stripe metric fell from 7.39 to 0.00, and a balanced frame stays bit-identical with Auto and
+  Off. Controls: **Settings → Pipeline → Green channel balance**.
+- **Filtered preview resampling.** When the preview renders below the intermediate resolution, the
+  output now goes through a full-size tone-map pass and two separable tent passes (X, then Y) on
+  display-referred sRGB instead of point or box sampling. The kernel half-width is
+  `max(scale, 1)` source pixels. **Settings → Pipeline → Preview resampling** can switch back to
+  the legacy path; the full-size export is 1:1 and unchanged.
 - **Channel mixer.** A linear-light 3x3 mix runs before the saturation map and exposes
   **Aerochrome**, **IR color** and **IR B&W** presets for the darkroom and background conversions.
   Aerochrome turns foliage red and the sky cyan; the infrared presets approximate a B&W IR filter

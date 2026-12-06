@@ -38,6 +38,28 @@
         <item>ru</item>
     </string-array>
 
+    <string-array translatable="false" name="green_balance_names">
+        <item>@string/green_balance_auto</item>
+        <item>@string/green_balance_off</item>
+        <item>@string/green_balance_on</item>
+    </string-array>
+
+    <string-array translatable="false" name="green_balance_values">
+        <item>auto</item>
+        <item>off</item>
+        <item>on</item>
+    </string-array>
+
+    <string-array translatable="false" name="resize_names">
+        <item>@string/resize_filtered</item>
+        <item>@string/resize_legacy</item>
+    </string-array>
+
+    <string-array translatable="false" name="resize_values">
+        <item>filtered</item>
+        <item>legacy</item>
+    </string-array>
+
     <string name="pref_post_process_default" translatable="false">Natural</string>
     <string name="pref_film_profile_default" translatable="false">Off</string>
     <integer name="pref_channel_mix_default">0</integer>
@@ -52,12 +74,18 @@
     <string name="pref_save_path_default" translatable="false">DCIM/Processed</string>
 
     <item name="pref_saturation_default" type="integer" format="float">1</item>
+    <item name="pref_nr_kc_default" type="integer" format="float">2.5</item>
+    <item name="pref_nr_ky_default" type="integer" format="float">1.25</item>
+    <string name="pref_nr_shadow_sat_default_text" translatable="false">0.5</string>
     <item name="pref_saturation_limit_default" type="integer" format="float">0.95</item>
 
     <bool name="pref_noise_reduce_default">true</bool>
+    <bool name="pref_nr_enhanced_default">false</bool>
+    <string name="pref_green_balance_mode_default" translatable="false">auto</string>
+    <string name="pref_resize_mode_default" translatable="false">filtered</string>
     <bool name="pref_lce_default">false</bool>
     <bool name="pref_forward_matrix_default">true</bool>
-    <bool name="pref_gain_map_default">true</bool>
+    <bool name="pref_gain_map_default">false</bool>
 
     <item name="pref_wheel_hue_default" type="integer" format="float">0</item>
     <item name="pref_wheel_sat_default" type="integer" format="float">0</item>

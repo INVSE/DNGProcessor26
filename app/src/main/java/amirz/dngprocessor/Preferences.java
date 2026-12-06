@@ -17,6 +17,7 @@ import android.text.TextUtils;
 import amirz.dngprocessor.params.Base;
 import amirz.dngprocessor.params.EditSettings;
 import amirz.dngprocessor.params.Punch;
+import amirz.dngprocessor.legacy.GreenBalance;
 import amirz.dngprocessor.scheduler.DngParseService;
 import amirz.dngprocessor.util.LocaleHelper;
 import amirz.dngprocessor.util.NotifHandler;
@@ -125,6 +126,27 @@ public class Preferences extends GlobalPreferences {
     public final BooleanRef noiseReduce =
             new BooleanRef(R.string.pref_noise_reduce,
                     R.bool.pref_noise_reduce_default);
+
+    public final BooleanRef nrEnhanced =
+            new BooleanRef(R.string.pref_nr_enhanced,
+                    R.bool.pref_nr_enhanced_default);
+
+    public final FloatRef nrKc =
+            new FloatRef(R.string.pref_nr_kc, R.integer.pref_nr_kc_default);
+
+    public final FloatRef nrKy =
+            new FloatRef(R.string.pref_nr_ky, R.integer.pref_nr_ky_default);
+
+    /** Stored as text, like the other numeric knobs. */
+    public final FloatRef shadowSatGain =
+            new FloatRef(R.string.pref_nr_shadow_sat, R.string.pref_nr_shadow_sat_default_text);
+    public final StringRef greenBalanceMode =
+            new StringRef(R.string.pref_green_balance_mode,
+                    R.string.pref_green_balance_mode_default);
+
+    public final StringRef resizeMode =
+            new StringRef(R.string.pref_resize_mode,
+                    R.string.pref_resize_mode_default);
 
     public final BooleanRef lce =
             new BooleanRef(R.string.pref_lce,
@@ -323,6 +345,12 @@ public class Preferences extends GlobalPreferences {
         settings.saturationMap[7] = pref.saturationMagenta.get();
         settings.satLimit = pref.saturationLimit.get();
         settings.denoiseFactor = pref.noiseReduce.get() ? 100 : 0;
+        settings.nrMode = pref.nrEnhanced.get() ? 1 : 0;
+        settings.nrKc = clampNr(pref.nrKc.get());
+        settings.nrKy = clampNr(pref.nrKy.get());
+        settings.shadowSatGain = clampGain(pref.shadowSatGain.get());
+        settings.greenBalanceMode = greenBalanceMode(pref.greenBalanceMode.get());
+        settings.resizeFiltered = !"legacy".equals(pref.resizeMode.get());
         settings.wheelHue[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowHue.get();
         settings.wheelSat[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowSat.get();
         settings.wheelLum[EditSettings.WHEEL_SHADOWS] = pref.wheelShadowLum.get();
@@ -333,6 +361,35 @@ public class Preferences extends GlobalPreferences {
         settings.wheelSat[EditSettings.WHEEL_HIGHLIGHTS] = pref.wheelHighSat.get();
         settings.wheelLum[EditSettings.WHEEL_HIGHLIGHTS] = pref.wheelHighLum.get();
         return settings;
+    }
+
+    /**
+     * Hidden experimental knobs: never let a stale XML value (or NaN) leave a
+     * wild threshold behind. Defaults are 2.5 / 1.25.
+     */
+    /** Deep-shadow chroma gain is clamped to [0, 1]; 1 leaves the signal alone. */
+    private static float clampGain(float value) {
+        if (!(value >= 0f)) {
+            return 1f;
+        }
+        return Math.min(value, 1f);
+    }
+
+    private static float clampNr(float value) {
+        if (!(value >= 0.5f)) {
+            return 0.5f;
+        }
+        return Math.min(value, 5f);
+    }
+
+    private static int greenBalanceMode(String value) {
+        if ("off".equals(value)) {
+            return GreenBalance.MODE_OFF;
+        }
+        if ("on".equals(value)) {
+            return GreenBalance.MODE_ON;
+        }
+        return GreenBalance.MODE_AUTO;
     }
 
     private static int readBase(Preferences pref) {
@@ -420,6 +477,8 @@ public class Preferences extends GlobalPreferences {
                 Float.toString(settings.satLimit));
         editor.putBoolean(context.getString(R.string.pref_noise_reduce),
                 settings.denoiseFactor > 0);
+        editor.putBoolean(context.getString(R.string.pref_nr_enhanced),
+                settings.nrMode > 0);
         editor.putString(context.getString(R.string.pref_wheel_shadow_hue),
                 Float.toString(settings.wheelHue[EditSettings.WHEEL_SHADOWS]));
         editor.putString(context.getString(R.string.pref_wheel_shadow_sat),
