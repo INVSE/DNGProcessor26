@@ -161,16 +161,12 @@ public class RawConverter implements AutoCloseable {
 
         outWidth = argbOutput.getWidth();
         outHeight = argbOutput.getHeight();
-        // The intermediate is rendered at the crop resolution and only then
-        // downscaled, so that a filtered export actually has samples to filter.
-        // Rendering straight into the small bitmap (the old behaviour) leaves
-        // scale == 1 and the tent resample unreachable.
-        renderWidth = process.resizeFiltered
-                ? sensor.inputWidth - sensor.outputOffsetX
-                : outWidth;
-        renderHeight = process.resizeFiltered
-                ? sensor.inputHeight - sensor.outputOffsetY
-                : outHeight;
+        // Render straight into the output bitmap. The export path always
+        // allocates the crop size, so scale is 1 and the filtered path stays a
+        // no-op; a caller that passes a smaller bitmap (the preview does not)
+        // would get the tent resample through setRenderSize().
+        renderWidth = outWidth;
+        renderHeight = outHeight;
         mDefaultOut = argbOutput;
         if (outWidth + sensor.outputOffsetX > sensor.inputWidth || outHeight + sensor.outputOffsetY > sensor.inputHeight) {
             throw new IllegalArgumentException("Raw image with dimensions (w=" + sensor.inputWidth +
