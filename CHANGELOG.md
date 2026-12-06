@@ -42,11 +42,16 @@ date-based, monotonically increasing `versionCode` (`YYMMDD`).
 
 ### Known limitations
 
-- The deepest shadows (L* < 4) still carry low-frequency colour structure on some frames: measured
-  LF chroma error 3.1 against the unprocessed render, with a correlation length beyond 200 px. Raw
-  statistics show ~2 DN of tile-scale channel drift in the same region, so this is largely sensor
-  black-level/shading residue amplified by the shadow lift, not noise the filter can average away.
-  The **Deep-shadow colour** setting trades some of it for saturation.
+- The deepest shadows (L* < 4) still carry low-frequency colour structure on some frames. A lens-cap
+  frame settles the source: per-channel pedestals R 3.72 / G1 3.76 / G2 4.20 / B 3.71 DN, with tile-mean
+  drift of only 0.25-0.38 DN, so the green imbalance is an **offset** of +0.44 DN on G2, not a gain
+  difference, and the earlier "~2 DN tile drift" reading was wrong. Subtracting the pedestal in the float
+  domain moves the night dark-quarter cast from b* -3.02 to -0.01 and the LF chroma from 3.21 to 1.07 -
+  but clipping rises from 2.61 % to 6.77 %, because the pedestal is also the black floor. Shipping the
+  correction therefore needs the tone curve re-derived for the shifted signal range, and that plus the
+  default value of **Deep-shadow colour** (1.0 vs 0.8 vs 0.5) is an open decision. EXIF caveat: the dark
+  frame is ISO 1000 / 1/60 s against the night frame's ISO 640 / 0.1 s, so it is treated as a pedestal
+  measurement, not a dark-current model.
 - Per-pixel identity between GPUs is not achievable. The same APK differs by up to 44 levels (night)
   and 78 (day) between an Adreno 660 phone and an emulator's software GL, on 89-96 % of pixels, while
   the metric battery agrees closely (dE16 0.05 night / 0.16 day, cast within 0.2, saturation
